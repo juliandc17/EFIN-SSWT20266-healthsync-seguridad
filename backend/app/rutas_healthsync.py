@@ -596,7 +596,8 @@ def historial_transferencias():
            WHERE t.id_destino = %s ORDER BY t.creado_en DESC""",
         (cuenta["id"],),
     )
-    return jsonify(enviadas=enviadas, recibidas=recibidas)
+    saldo = consultar("SELECT creditos FROM cuentas WHERE id = %s", (cuenta["id"],), uno=True)
+    return jsonify(enviadas=enviadas, recibidas=recibidas, saldo=float(saldo["creditos"]) if saldo else 0)
 
 
 # ===========================================================================

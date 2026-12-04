@@ -54,25 +54,20 @@ async function transferir() {
       metodo: "POST",
       cuerpo: {
         email_destino: destinatarioEmail.value,
-        cantidad: parseInt(cantidad.value),
-        descripcion: descripcion.value || "Transferencia de créditos",
+        monto: parseFloat(cantidad.value),
+        concepto: descripcion.value || "Transferencia de créditos",
       },
     });
-    creditos.value = r.creditos_restantes;
-    if (r.transferencia) {
-      transferencias.value.unshift({
-        id: r.transferencia.id,
-        tipo: "enviado",
-        con: destinatarioEmail.value,
-        cantidad: r.transferencia.monto,
-        descripcion: r.transferencia.concepto,
-        creada_en: r.transferencia.creado_en || new Date().toISOString(),
-      });
-    }
+    // Recargar saldo y historial tras transferencia exitosa
+    const saldo = await api("/hs/transferencias");
+    creditos.value = saldo.saldo ?? creditos.value - parseFloat(cantidad.value);
+    const env = (saldo.enviadas || []).map(t => ({ id: t.id, tipo: "enviado", con: t.destino, cantidad: t.monto, descripcion: t.concepto, creada_en: t.creado_en }));
+    const rec = (saldo.recibidas || []).map(t => ({ id: t.id, tipo: "recibido", con: t.origen, cantidad: t.monto, descripcion: t.concepto, creada_en: t.creado_en }));
+    transferencias.value = [...env, ...rec].sort((a, b) => new Date(b.creada_en) - new Date(a.creada_en));
     destinatarioEmail.value = "";
     cantidad.value = "";
     descripcion.value = "";
-    mensaje.value = `Transferencia exitosa. Créditos restantes: ${r.creditos_restantes}`;
+    mensaje.value = r.mensaje || "Transferencia realizada correctamente.";
   } catch (e) {
     error.value = e.message;
   }
