@@ -117,11 +117,11 @@ function claseEstado(e) {
         <div class="d-flex justify-content-between align-items-start mb-2">
           <div>
             <h5 class="mb-1">
-              <span v-if="esPaciente">Dr(a). {{ c.nombre_profesional }}</span>
-              <span v-else>Paciente: {{ c.nombre_paciente }}</span>
+              <span v-if="esPaciente">Dr(a). {{ c.profesional }}</span>
+              <span v-else>Paciente: {{ c.paciente }}</span>
             </h5>
             <p class="mb-1 text-muted small">{{ c.motivo }}</p>
-            <small class="text-muted">{{ new Date(c.creada_en).toLocaleDateString() }}</small>
+            <small class="text-muted">{{ c.fecha_hora ? new Date(c.fecha_hora).toLocaleDateString() : 'Sin fecha agendada' }}</small>
           </div>
           <span :class="`badge bg-${claseEstado(c.estado)} fs-6`">{{ etiquetaEstado(c.estado) }}</span>
         </div>

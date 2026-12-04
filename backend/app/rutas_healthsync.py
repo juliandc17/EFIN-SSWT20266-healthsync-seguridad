@@ -159,26 +159,43 @@ def importar_metricas(id_wearable):
     if not w:
         abort(404)
 
-    # Consumir la API externa (simulada por mock-api)
+    # Consumir la API externa (simulada por mock-api) — Open mHealth /dataPoints
     base_url = current_app.config["EXTERNAL_API_BASE_URL"]
-    try:
-        datos = api_externa.get(f"{base_url}/metrics/{cuenta['id']}")
-    except Exception:
-        return jsonify(error="No se pudo conectar con la API de wearables."), 502
-
+    # Mapeo esquema Open mHealth → tipo_metrica de la BD
+    esquemas = {
+        "frecuencia_cardiaca": "frecuencia_cardiaca",
+        "pasos": "pasos",
+        "saturacion_oxigeno": "saturacion_oxigeno",
+        "horas_sueno": "sueno",
+    }
     metricas_importadas = 0
-    tipos_validos = {"frecuencia_cardiaca", "pasos", "saturacion_oxigeno", "sueno"}
-    for m in datos.get("metrics", []):
-        tipo = m.get("type")
-        valor = m.get("value")
-        unidad = m.get("unit", "")
-        if tipo in tipos_validos and valor is not None:
-            ejecutar(
-                "INSERT INTO metricas_wearable (id_wearable, id_paciente, tipo_metrica, valor, unidad) "
-                "VALUES (%s, %s, %s, %s, %s)",
-                (id_wearable, cuenta["id"], tipo, valor, unidad),
+    for esquema, tipo_metrica in esquemas.items():
+        try:
+            respuesta = api_externa.get(
+                f"{base_url}/dataPoints",
+                params={"schema": esquema, "usuario": str(cuenta["id"]), "dias": 1},
             )
-            metricas_importadas += 1
+            puntos = respuesta.json()
+        except Exception:
+            return jsonify(error="No se pudo conectar con la API de wearables."), 502
+
+        for punto in puntos:
+            cuerpo = punto.get("body", {})
+            # El cuerpo tiene la forma {campo: {value, unit}}; buscamos el primer campo con value
+            valor = None
+            unidad = ""
+            for campo_val in cuerpo.values():
+                if isinstance(campo_val, dict) and "value" in campo_val:
+                    valor = campo_val["value"]
+                    unidad = campo_val.get("unit", "")
+                    break
+            if valor is not None:
+                ejecutar(
+                    "INSERT INTO metricas_wearable (id_wearable, id_paciente, tipo_metrica, valor, unidad) "
+                    "VALUES (%s, %s, %s, %s, %s)",
+                    (id_wearable, cuenta["id"], tipo_metrica, valor, unidad),
+                )
+                metricas_importadas += 1
 
     confirmar()
     return jsonify(importadas=metricas_importadas)
@@ -358,6 +375,28 @@ def actualizar_consulta(id_consulta):
     ejecutar(f"UPDATE consultas SET {', '.join(campos)} WHERE id = %s", tuple(vals))
     confirmar()
     return jsonify(mensaje="Consulta actualizada.")
+
+
+@bp.patch("/consultas/<int:id_consulta>/consentimiento")
+@login_requerido
+def actualizar_consentimiento(id_consulta):
+    """El paciente actualiza su consentimiento de wearables en una consulta."""
+    _solo_rol("paciente")
+    cuenta = _cuenta_actual()
+    consulta = consultar("SELECT * FROM consultas WHERE id = %s", (id_consulta,), uno=True)
+    if not consulta:
+        abort(404)
+    if consulta["id_paciente"] != cuenta["id"]:
+        abort(403)
+    datos = request.get_json(silent=True) or {}
+    valor = 1 if datos.get("consentimiento_wearable") else 0
+    ejecutar(
+        "UPDATE consultas SET consentimiento_wearable = %s WHERE id = %s",
+        (valor, id_consulta),
+    )
+    confirmar()
+    consulta_actualizada = consultar("SELECT * FROM consultas WHERE id = %s", (id_consulta,), uno=True)
+    return jsonify(consulta=consulta_actualizada)
 
 
 # ===========================================================================
