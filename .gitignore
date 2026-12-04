@@ -1,0 +1,21 @@
+# Dependencias y compilados
+node_modules/
+dist/
+__pycache__/
+*.pyc
+.venv/
+venv/
+worker/robot
+
+# Entregas generadas
+entregas/
+
+# Variables de entorno (nunca subir credenciales)
+.env
+*.env
+
+# Sistema operativo y editores
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
