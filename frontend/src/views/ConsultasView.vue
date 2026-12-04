@@ -53,14 +53,26 @@ async function solicitarConsulta() {
   }
 }
 
-async function cambiarEstado(id, nuevoEstado, consentimiento = null) {
+async function cambiarEstado(id, nuevoEstado) {
   error.value = "";
   try {
-    const cuerpo = { estado: nuevoEstado };
-    if (consentimiento !== null) cuerpo.consentimiento_wearable = consentimiento;
-    const r = await api(`/hs/consultas/${id}`, { metodo: "PATCH", cuerpo });
+    const r = await api(`/hs/consultas/${id}`, { metodo: "PATCH", cuerpo: { estado: nuevoEstado } });
     const idx = consultas.value.findIndex((c) => c.id === id);
-    if (idx >= 0) consultas.value[idx] = r.consulta;
+    if (idx >= 0) consultas.value[idx] = r.consulta ?? { ...consultas.value[idx], estado: nuevoEstado };
+  } catch (e) {
+    error.value = e.message;
+  }
+}
+
+async function cambiarConsentimiento(id, valor) {
+  error.value = "";
+  try {
+    const r = await api(`/hs/consultas/${id}/consentimiento`, {
+      metodo: "PATCH",
+      cuerpo: { consentimiento_wearable: valor },
+    });
+    const idx = consultas.value.findIndex((c) => c.id === id);
+    if (idx >= 0) consultas.value[idx] = r.consulta ?? { ...consultas.value[idx], consentimiento_wearable: valor ? 1 : 0 };
   } catch (e) {
     error.value = e.message;
   }
@@ -68,6 +80,29 @@ async function cambiarEstado(id, nuevoEstado, consentimiento = null) {
 
 const esPaciente = sesion.usuario?.rol === "paciente";
 const esProfesional = sesion.usuario?.rol === "profesional";
+
+// Métricas del paciente (vista profesional)
+const metricasConsulta = ref({});  // { id_consulta: { wearables, expandido } }
+
+async function verMetricasPaciente(consulta) {
+  const key = consulta.id;
+  if (metricasConsulta.value[key]?.expandido) {
+    metricasConsulta.value[key].expandido = false;
+    return;
+  }
+  try {
+    const r = await api(`/hs/wearables/paciente/${consulta.id_paciente}`);
+    const wearablesConMetricas = await Promise.all(
+      (r.wearables || []).map(async (w) => {
+        const mr = await api(`/hs/wearables/${w.id}/metricas`);
+        return { ...w, metricas: mr.metricas || [] };
+      })
+    );
+    metricasConsulta.value[key] = { wearables: wearablesConMetricas, expandido: true };
+  } catch (e) {
+    error.value = e.message;
+  }
+}
 
 function etiquetaEstado(e) {
   return { solicitada: "Solicitada", confirmada: "Confirmada", rechazada: "Rechazada", completada: "Completada" }[e] ?? e;
@@ -133,6 +168,33 @@ function claseEstado(e) {
         </div>
         <div v-if="esProfesional && c.estado === 'confirmada'" class="d-flex gap-2 mt-2">
           <button class="btn btn-secondary btn-sm" @click="cambiarEstado(c.id, 'completada')">Marcar completada</button>
+          <button v-if="c.consentimiento_wearable" class="btn btn-info btn-sm" @click="verMetricasPaciente(c)">
+            {{ metricasConsulta[c.id]?.expandido ? 'Ocultar métricas' : 'Ver métricas wearable' }}
+          </button>
+        </div>
+        <div v-if="esProfesional && c.estado === 'completada' && c.consentimiento_wearable" class="mt-2">
+          <button class="btn btn-info btn-sm" @click="verMetricasPaciente(c)">
+            {{ metricasConsulta[c.id]?.expandido ? 'Ocultar métricas' : 'Ver métricas wearable' }}
+          </button>
+        </div>
+
+        <!-- Panel de métricas del paciente (profesional) -->
+        <div v-if="esProfesional && metricasConsulta[c.id]?.expandido" class="mt-3">
+          <div v-for="w in metricasConsulta[c.id].wearables" :key="w.id" class="mb-3">
+            <h6 class="fw-semibold">{{ w.nombre }}</h6>
+            <div v-if="w.metricas.length === 0" class="text-muted small">Sin métricas registradas.</div>
+            <table v-else class="table table-sm table-bordered">
+              <thead><tr><th>Tipo</th><th>Valor</th><th>Unidad</th><th>Fecha</th></tr></thead>
+              <tbody>
+                <tr v-for="m in w.metricas" :key="m.id">
+                  <td>{{ m.tipo_metrica }}</td>
+                  <td>{{ m.valor }}</td>
+                  <td>{{ m.unidad }}</td>
+                  <td>{{ new Date(m.registrado_en).toLocaleString() }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
         </div>
 
         <!-- Consentimiento wearable (paciente en consulta confirmada) -->
@@ -143,7 +205,7 @@ function claseEstado(e) {
               type="checkbox"
               :id="`consent-${c.id}`"
               :checked="c.consentimiento_wearable"
-              @change="cambiarEstado(c.id, c.estado, $event.target.checked ? 1 : 0)"
+              @change="cambiarConsentimiento(c.id, $event.target.checked)"
             />
             <label class="form-check-label" :for="`consent-${c.id}`">
               Autorizar al profesional a ver mis métricas de wearables

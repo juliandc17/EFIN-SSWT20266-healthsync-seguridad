@@ -40,13 +40,20 @@ App disponible en: http://localhost:8080
 Mailpit disponible en: http://localhost:8025
 (Se capturan todos los correos de aprobación de profesionales y alertas de salud.)
 
+![alt text](image.png)
+
 ## Flujos funcionales a verificar
 1. **Registro de paciente con código de referido**: registrar un nuevo paciente
    usando el código de referido del paciente1 → el paciente1 gana 10 puntos.
+   ![alt text](image-1.png)
 2. **Aprobación manual de profesional**: ingresar como admin → Admin → Aprobar.
+![alt text](image-2.png)
 3. **Wearables**: ingresar como paciente1 → Wearables → Importar métricas.
+![alt text](image-3.png)
 4. **Alerta de salud**: la alerta de frecuencia cardíaca del paciente1 ya está
    configurada para dispararse con el valor de 135 bpm que está en la BD.
+   ![alt text](image-4.png)
+   
 5. **Consulta con consentimiento**: paciente2 solicita consulta a profesional1
    → profesional1 la confirma → paciente2 otorga consentimiento de wearables.
 6. **Transferencia de créditos**: transferir créditos entre dos cuentas de paciente.

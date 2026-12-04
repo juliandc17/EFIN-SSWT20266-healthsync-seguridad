@@ -24,7 +24,11 @@ def consultar(sql: str, parametros: tuple = (), uno: bool = False):
     cursor = conexion().cursor(dictionary=True)
     try:
         cursor.execute(sql, parametros)
-        return cursor.fetchone() if uno else cursor.fetchall()
+        if uno:
+            resultado = cursor.fetchone()
+            cursor.fetchall()  # consumir filas restantes para evitar "Unread result found"
+            return resultado
+        return cursor.fetchall()
     finally:
         cursor.close()
 

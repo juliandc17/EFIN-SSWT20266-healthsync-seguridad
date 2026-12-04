@@ -114,6 +114,25 @@ def listar_wearables():
     return jsonify(wearables=filas)
 
 
+@bp.get("/wearables/paciente/<int:id_paciente>")
+@login_requerido
+def listar_wearables_paciente(id_paciente):
+    """Profesional lista wearables de un paciente con consentimiento activo."""
+    _solo_rol("profesional", "admin")
+    cuenta = _cuenta_actual()
+    if cuenta["rol"] == "profesional":
+        consentimiento = consultar(
+            "SELECT id FROM consultas WHERE id_paciente = %s AND id_profesional = %s "
+            "AND consentimiento_wearable = 1 AND estado IN ('confirmada','en_curso','completada')",
+            (id_paciente, cuenta["id"]),
+            uno=True,
+        )
+        if not consentimiento:
+            abort(403, description="El paciente no ha otorgado consentimiento.")
+    filas = consultar("SELECT id, nombre, token FROM wearables WHERE id_paciente = %s", (id_paciente,))
+    return jsonify(wearables=filas)
+
+
 @bp.post("/wearables")
 @login_requerido
 def vincular_wearable():
@@ -220,7 +239,7 @@ def ver_metricas(id_wearable):
         # Verificar consentimiento: debe existir consulta con consentimiento_wearable = 1
         consentimiento = consultar(
             "SELECT id FROM consultas WHERE id_paciente = %s AND id_profesional = %s "
-            "AND consentimiento_wearable = 1 AND estado IN ('en_curso','completada')",
+            "AND consentimiento_wearable = 1 AND estado IN ('confirmada','en_curso','completada')",
             (id_paciente, cuenta["id"]),
             uno=True,
         )
@@ -321,6 +340,7 @@ def historial_consultas():
     if cuenta["rol"] == "paciente":
         filas = consultar(
             """SELECT c.id, c.fecha_hora, c.estado, c.costo_creditos, c.diagnostico,
+                      c.motivo, c.consentimiento_wearable,
                       p.nombre AS profesional, p.especialidad
                FROM consultas c
                JOIN cuentas p ON p.id = c.id_profesional
@@ -329,8 +349,9 @@ def historial_consultas():
         )
     elif cuenta["rol"] == "profesional":
         filas = consultar(
-            """SELECT c.id, c.fecha_hora, c.estado, c.costo_creditos, c.diagnostico,
-                      c.notas_clinicas, p.nombre AS paciente
+            """SELECT c.id, c.id_paciente, c.fecha_hora, c.estado, c.costo_creditos, c.diagnostico,
+                      c.motivo, c.notas_clinicas, c.consentimiento_wearable,
+                      p.nombre AS paciente
                FROM consultas c
                JOIN cuentas p ON p.id = c.id_paciente
                WHERE c.id_profesional = %s ORDER BY c.fecha_hora DESC""",
