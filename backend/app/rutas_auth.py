@@ -62,8 +62,12 @@ def registro():
         abort(400, description="La contraseña debe tener al menos 8 caracteres.")
 
     roles = current_app.config["CASO"]["roles"]
-    if rol not in roles:
-        abort(400, description="Rol inválido.")
+    # VULN-02 (remediado): antes solo se validaba que el rol existiera en el
+    # caso, sin comprobar la bandera "registro_publico". Un rol como "admin"
+    # (registro_publico=false) se podía asignar igual desde el autorregistro.
+    # Ahora se exige además que el rol permita autorregistro.
+    if rol not in roles or not roles.get(rol, {}).get("registro_publico"):
+        abort(400, description="Rol inválido o no disponible para autorregistro.")
 
     # Verificar si el correo ya existe
     if consultar("SELECT id FROM cuentas WHERE email = %s", (email,), uno=True):

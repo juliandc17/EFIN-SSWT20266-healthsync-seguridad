@@ -610,7 +610,16 @@ def canjear_puntos():
     """Canjea puntos de referido por meses de suscripción premium (10 pts = 1 mes)."""
     cuenta = _cuenta_actual()
     datos = request.get_json(silent=True) or {}
-    meses = int(datos.get("meses", 1))
+    # VULN-10 (remediado): "meses" no se validaba como positivo. Con un valor
+    # negativo, costo_puntos quedaba negativo, la comprobación de saldo
+    # insuficiente pasaba siempre y el UPDATE terminaba SUMANDO puntos y
+    # activando premium gratis. Ahora se exige un entero >= 1.
+    try:
+        meses = int(datos.get("meses", 1))
+    except (TypeError, ValueError):
+        abort(400, description="meses debe ser un número entero.")
+    if meses < 1:
+        abort(400, description="meses debe ser un entero mayor o igual a 1.")
     costo_puntos = meses * 10
 
     if cuenta.get("puntos_referido", 0) < costo_puntos:

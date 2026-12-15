@@ -1,8 +1,8 @@
 """Fábrica de la aplicación Flask."""
 import logging
-import traceback
+import secrets
 
-from flask import Flask, jsonify, request
+from flask import Flask, current_app, jsonify, request
 from werkzeug.exceptions import HTTPException
 
 from . import db, rutas_auth, rutas_generales, rutas_healthsync, rutas_internas
@@ -23,13 +23,18 @@ def create_app() -> Flask:
 
     @app.after_request
     def cors(respuesta):
-        # Permite consumir la API desde el servidor de desarrollo de Vite u otros clientes.
+        # VULN-08 (remediado): antes se reflejaba cualquier Origin con
+        # Allow-Credentials: true, lo que permitía a cualquier sitio hacer
+        # solicitudes autenticadas contra la API. Ahora solo se añaden las
+        # cabeceras CORS cuando el Origin está en la lista blanca
+        # (ALLOWED_ORIGINS); cualquier otro origen no las recibe.
         origen = request.headers.get("Origin")
-        if origen:
+        if origen and origen.rstrip("/") in current_app.config["ALLOWED_ORIGINS"]:
             respuesta.headers["Access-Control-Allow-Origin"] = origen
             respuesta.headers["Access-Control-Allow-Credentials"] = "true"
             respuesta.headers["Access-Control-Allow-Headers"] = "Content-Type"
-            respuesta.headers["Access-Control-Allow-Methods"] = "GET, POST, PUT, DELETE, OPTIONS"
+            respuesta.headers["Access-Control-Allow-Methods"] = "GET, POST, PUT, PATCH, DELETE, OPTIONS"
+            respuesta.headers["Vary"] = "Origin"
         return respuesta
 
     @app.errorhandler(HTTPException)
@@ -38,7 +43,16 @@ def create_app() -> Flask:
 
     @app.errorhandler(Exception)
     def error_inesperado(error):
-        app.logger.exception("Error no controlado")
-        return jsonify(error=str(error), tipo=type(error).__name__, traza=traceback.format_exc()), 500
+        # VULN-09 (remediado): ya no se devuelve el mensaje de la excepción,
+        # el tipo ni el traceback en la respuesta JSON (podía filtrar rutas
+        # internas, nombres de módulos o fragmentos de consultas). El detalle
+        # completo sigue disponible para quien opera el servicio en el log,
+        # junto con un identificador de incidente para correlacionarlo.
+        id_incidente = secrets.token_hex(6)
+        app.logger.exception("Error no controlado [incidente %s]", id_incidente)
+        return jsonify(
+            error="Ocurrió un error inesperado. Contacte a soporte con este identificador.",
+            id_incidente=id_incidente,
+        ), 500
 
     return app
